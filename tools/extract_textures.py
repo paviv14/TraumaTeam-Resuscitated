@@ -209,6 +209,29 @@ def do_brfnt(d, rel, out):
         data = d[soff + k * ssize: soff + (k + 1) * ssize]
         out.save(hash_bytes(data[:tex_size(sw, sh, fmt)], SEED), rel, 'sheet%d' % k, decode(data, sw, sh, fmt))
 
+def do_reft(d, rel, out):
+    """Effect textures (.breft, REFT): a name table, then per texture a 0x20-byte header
+    (w, h, image size, format, palette format/entries/size) followed by the image and its palette."""
+    sec = d.find(b'REFT', 4)
+    if sec < 0: return
+    tab = sec + 8 + be('I', d, sec + 8)[0]
+    n = be('H', d, tab + 4)[0]; p = tab + 8
+    for _ in range(n):
+        ln = be('H', d, p)[0]; name = d[p + 2: p + 2 + ln].split(b'\0')[0].decode('latin1', 'replace'); p += 2 + ln
+        off, size = be('II', d, p); p += 8
+        h0 = tab + off
+        _, w, h, isz, fmt, pf, ne, psz = be('IHHIBBHI', d, h0)
+        if fmt not in BLOCK or not (0 < w <= 1024 and 0 < h <= 1024): continue
+        data = d[h0 + 0x20: h0 + 0x20 + tex_size(w, h, fmt)]
+        try:
+            if fmt in (8, 9, 10):
+                praw = d[h0 + 0x20 + isz: h0 + 0x20 + isz + 2 * ne]
+                full = praw[:2 * PAL_N[fmt]] + bytes(max(0, 2 * PAL_N[fmt] - len(praw)))
+                out.save(hash_bytes(full, hash_bytes(data, SEED) ^ pf), rel, name, decode(data, w, h, fmt, palette(praw, pf)))
+            else:
+                out.save(hash_bytes(data, SEED), rel, name, decode(data, w, h, fmt))
+        except Exception as e: print('  skip REFT %s in %s: %s' % (name, rel, e))
+
 def do_tpl_blobs(d, rel, out):
     pos = 0
     while True:
@@ -243,13 +266,15 @@ def main():
         try:
             if ext == 'tpx': do_tpx(p, rel, out)
             elif ext == 'brfnt': do_brfnt(open(p, 'rb').read(), rel, out)
+            elif ext == 'breft': do_reft(open(p, 'rb').read(), rel, out)
             elif ext == 'pak':   # LZ10-compressed archives (models, effects, operation data)
                 d = open(p, 'rb').read()
                 for name, dd, off, cs in pak_entries(d):
-                    if dd[off] != 0x10: continue
-                    x = lz10(dd, off)
-                    if name.lower().endswith('.tpx') and x[:4] == b'\x20\x06\x09\x12':
+                    # LZ10-compressed (Trauma Team) or stored as-is (Second Opinion, New Blood)
+                    x = lz10(dd, off) if dd[off] == 0x10 else dd[off: off + cs]
+                    if name.lower().endswith('.tpx') and x[:4] in (b'\x20\x06\x09\x12', b'\x20\x06\x04\x19'):
                         do_tpx(x, os.path.join(rel, os.path.basename(name)), out); continue
+                    if x[:4] == b'REFT': do_reft(x, os.path.join(rel, os.path.basename(name)), out); continue
                     if b'TEX0' in x: do_tex0(x, os.path.join(rel, os.path.basename(name)), out)
                     if b'\x00\x20\xaf\x30' in x: do_tpl_blobs(x, os.path.join(rel, os.path.basename(name)), out)
             else:
