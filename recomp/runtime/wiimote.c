@@ -225,7 +225,7 @@ static float swing_motion(int held) {
     if (g_swing_t < 0) return -1.f;
     if (g_swing_t == 0) {   // a new swing: hard for the strike prompt, soft otherwise
         extern u64 g_strike_hint_ns; u64 host_now_ns(void);
-        int hard = g_strike_hint_ns && host_now_ns() - g_strike_hint_ns < 500000000ull;
+        int hard = g_op_mode_em() && g_strike_hint_ns && host_now_ns() - g_strike_hint_ns < 500000000ull;   // Maria only
         if ((hard ? HARD : SOFT) != Y) fprintf(stderr, "[input] swing: %s\n", hard ? "hard (strike)" : "soft");
         Y = hard ? HARD : SOFT; g_swing_hard = hard; N = hard ? (int)(sizeof HARD / sizeof HARD[0]) : (int)(sizeof SOFT / sizeof SOFT[0]);
     }
@@ -336,7 +336,9 @@ void f_8025F830(CPU *c) {
         }
     }
     float acc_z; push_motion((h & PUSH_FLAG) ? 1 : (h & PULL_FLAG) ? -1 : 0, h, &acc_z);
-    if (g_cfg.swing_a == 2 && !g_nrep && !g_nscript) {   // "click in time": while the moving-Remote hint shows, A / left click swings
+    // "click in time" is for Maria's CPR and chest strike only. Elsewhere the moving-Remote hint also shows
+    // (Hank's bone pieces, GitHub #4), and turning every held click into a swing shook the piece in hand.
+    if (g_cfg.swing_a == 2 && !g_nrep && !g_nscript && g_op_mode_em()) {   // "click in time": while the moving-Remote hint shows, A / left click swings
         extern u64 g_motion_hint_ns; u64 host_now_ns(void);
         if (g_motion_hint_ns && host_now_ns() - g_motion_hint_ns < 300000000ull && (h & BTN_A)) {
             h |= SWING_FLAG;
@@ -351,7 +353,7 @@ void f_8025F830(CPU *c) {
         static int saw_t;
         if (g_cfg.saw_auto && ortho && (h & BTN_A) && !roll_dir) { roll_dir = (saw_t / 9) % 2 ? -1 : 1; saw_t++; } else saw_t = 0;   // back and forth, ~3 strokes a second
         if (g_cfg.bandage_auto && op && (h & BTN_A) && !roll_dir && !(g_cfg.saw_auto && ortho)) roll_dir = 1;          // round and round
-        if (g_cfg.swing_a == 1 && (g_swing_t >= 0 || (h & SWING_FLAG))) h |= BTN_A;
+        if (g_cfg.swing_a == 1 && g_op_mode_em() && (g_swing_t >= 0 || (h & SWING_FLAG))) h |= BTN_A;
         // The strike counts only if A is still held when the game grades the swing (~14 reads in, f_80053440):
         // a click is shorter than that, so A stays held to the end of the hard chop.
         if (g_swing_hard && g_swing_t >= 0) h |= BTN_A;                                                              // the strike holds A

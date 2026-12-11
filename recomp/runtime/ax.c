@@ -124,7 +124,7 @@ static void process_voice(PB *p) {
     vh->ratio_seen = 1;
     const SincTable *tab = sinc_table(ratio / 65536.0);
     for (int i = 0; i < NS; i++) {
-        float v = sinc_apply(tab, vh->h, frac / 65536.0);
+        float v = (ratio == 0x10000 && frac == 0) ? vh->h[SINC_TAPS / 2 - 1] : sinc_apply(tab, vh->h, frac / 65536.0);   // same rate: no filtering needed
         in[i] = (s32)lrintf(v > 32767.f ? 32767.f : v < -32768.f ? -32768.f : v);
         frac += ratio;
         while (frac >= 0x10000) {
